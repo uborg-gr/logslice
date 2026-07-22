@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/slice.sh
+. "${SCRIPT_DIR}/../lib/slice.sh"
+
+usage() {
+  cat <<'USAGE'
+Usage: logslice --file PATH --from STAMP --to STAMP [options]
+
+Filter timestamped log lines to a half-open time window.
+
+Options:
+  --file PATH      Input log file (required)
+  --from STAMP     Window start, inclusive (required)
+  --to STAMP       Window end, exclusive (required)
+  --inclusive      Include lines exactly at --to
+  --stats          Print matched and total line counts to stderr
+  --config PATH    Read defaults from a TOML config file
+  -h, --help       Show this message
+USAGE
+}
+
+main() {
+  local file=""
+  local from=""
+  local to=""
+  local inclusive=0
+  local stats=0
+  local config=""
+
+  while (($#)); do
+    case "$1" in
+      --file)
+        file="${2:-}"
+        shift 2
+        ;;
+      --from)
+        from="${2:-}"
+        shift 2
+        ;;
+      --to)
+        to="${2:-}"
+        shift 2
+        ;;
+      --inclusive)
+        inclusive=1
+        shift
+        ;;
+      --stats)
+        stats=1
+        shift
+        ;;
+      --config)
+        config="${2:-}"
+        shift 2
+        ;;
+      -h|--help)
+        usage
+        return 0
+        ;;
+      *)
+        printf 'logslice: unknown option: %s\n' "$1" >&2
+        usage >&2
+        return 2
+        ;;
+    esac
+  done
+
+  if [[ -n "$config" ]]; then
+    load_config "$config"
+    if [[ -z "$from" && -n "$CONFIG_FROM" ]]; then
+      from="$CONFIG_FROM"
+    fi
+    if [[ -z "$to" && -n "$CONFIG_TO" ]]; then
+      to="$CONFIG_TO"
+    fi
+    if [[ "$inclusive" -eq 0 && "$CONFIG_INCLUSIVE" -eq 1 ]]; then
+      inclusive=1
+    fi
+  fi
+
+  if [[ -z "$file" || -z "$from" || -z "$to" ]]; then
+    usage >&2
+    return 2
+  fi
+
+  validate_window "$from" "$to" || return 2
+  slice_file "$file" "$from" "$to" "$inclusive" "$stats"
+}
+
+main "$@"
